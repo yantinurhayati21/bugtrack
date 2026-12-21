@@ -1,0 +1,36 @@
+# Local development stack: PostgreSQL + the Go API.
+# Start it with:  docker compose up --build
+# The frontend runs separately with `npm run dev` in ./frontend.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: bugtrack
+      POSTGRES_PASSWORD: bugtrack
+      POSTGRES_DB: bugtrack
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bugtrack"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgres://bugtrack:bugtrack@db:5432/bugtrack?sslmode=disable
+      JWT_SECRET: local-dev-secret-not-for-production-use
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      SEED_DEMO: "true"
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

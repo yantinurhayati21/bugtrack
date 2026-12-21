@@ -1,0 +1,163 @@
+{
+  "info": {
+    "name": "BugTrack API",
+    "description": "REST API tests for BugTrack. Run the whole collection in order with the Collection Runner (or Newman). Set baseUrl to your API, e.g. http://localhost:8080. The Login request stores the token for the other requests.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "token", "value": "" },
+    { "key": "projectId", "value": "" },
+    { "key": "bugId", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Health",
+      "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/health" },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 200', () => pm.response.to.have.status(200));",
+        "pm.test('database is up', () => pm.expect(pm.response.json().database).to.eql('up'));"
+      ] } }]
+    },
+    {
+      "name": "Login - wrong password (negative)",
+      "request": {
+        "auth": { "type": "noauth" }, "method": "POST", "url": "{{baseUrl}}/api/auth/login",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"email\":\"demo@bugtrack.dev\",\"password\":\"wrong\"}" }
+      },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 401', () => pm.response.to.have.status(401));",
+        "pm.test('error code is unauthorized', () => pm.expect(pm.response.json().error.code).to.eql('unauthorized'));"
+      ] } }]
+    },
+    {
+      "name": "Login - demo account",
+      "request": {
+        "auth": { "type": "noauth" }, "method": "POST", "url": "{{baseUrl}}/api/auth/login",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"email\":\"demo@bugtrack.dev\",\"password\":\"demo12345\"}" }
+      },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 200', () => pm.response.to.have.status(200));",
+        "const body = pm.response.json();",
+        "pm.test('returns a token', () => pm.expect(body.token).to.be.a('string').and.not.empty);",
+        "pm.test('never returns the password hash', () => pm.expect(body.user).to.not.have.property('password_hash'));",
+        "pm.collectionVariables.set('token', body.token);"
+      ] } }]
+    },
+    {
+      "name": "List bugs without token (negative)",
+      "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/bugs" },
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('status 401', () => pm.response.to.have.status(401));"] } }]
+    },
+    {
+      "name": "List projects",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/projects" },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 200', () => pm.response.to.have.status(200));",
+        "const projects = pm.response.json();",
+        "pm.test('has at least one project', () => pm.expect(projects.length).to.be.above(0));",
+        "pm.collectionVariables.set('projectId', projects[0].id);"
+      ] } }]
+    },
+    {
+      "name": "Create bug - invalid (negative)",
+      "request": {
+        "method": "POST", "url": "{{baseUrl}}/api/bugs",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"project_id\":{{projectId}},\"title\":\"Bug\",\"severity\":\"urgent\"}" }
+      },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 422', () => pm.response.to.have.status(422));",
+        "const fields = pm.response.json().error.fields;",
+        "pm.test('title and severity errors', () => { pm.expect(fields).to.have.property('title'); pm.expect(fields).to.have.property('severity'); });"
+      ] } }]
+    },
+    {
+      "name": "Create bug",
+      "request": {
+        "method": "POST", "url": "{{baseUrl}}/api/bugs",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"project_id\": {{projectId}},\n  \"title\": \"Postman: login button misaligned on tablet\",\n  \"severity\": \"low\",\n  \"steps_to_reproduce\": \"1. Open login on iPad\\n2. Rotate to landscape\",\n  \"expected_result\": \"Button centered\",\n  \"actual_result\": \"Button shifted right\"\n}" }
+      },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 201', () => pm.response.to.have.status(201));",
+        "const bug = pm.response.json();",
+        "pm.test('starts as open with default priority', () => { pm.expect(bug.status).to.eql('open'); pm.expect(bug.priority).to.eql('medium'); });",
+        "pm.test('key looks like ABC-12', () => pm.expect(bug.key).to.match(/^[A-Z][A-Z0-9]+-\\d+$/));",
+        "pm.collectionVariables.set('bugId', bug.id);"
+      ] } }]
+    },
+    {
+      "name": "Skip to resolved (negative: workflow rule)",
+      "request": {
+        "method": "PATCH", "url": "{{baseUrl}}/api/bugs/{{bugId}}",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"status\":\"resolved\"}" }
+      },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 422', () => pm.response.to.have.status(422));",
+        "pm.test('explains the rule', () => pm.expect(pm.response.json().error.fields.status).to.include('Cannot move'));"
+      ] } }]
+    },
+    {
+      "name": "Start progress",
+      "request": {
+        "method": "PATCH", "url": "{{baseUrl}}/api/bugs/{{bugId}}",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"status\":\"in_progress\"}" }
+      },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 200', () => pm.response.to.have.status(200));",
+        "pm.test('now in progress', () => pm.expect(pm.response.json().status).to.eql('in_progress'));"
+      ] } }]
+    },
+    {
+      "name": "Add comment",
+      "request": {
+        "method": "POST", "url": "{{baseUrl}}/api/bugs/{{bugId}}/comments",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\"body\":\"Investigating, looks like a flexbox issue.\"}" }
+      },
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('status 201', () => pm.response.to.have.status(201));"] } }]
+    },
+    {
+      "name": "Activity log",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/bugs/{{bugId}}/activity" },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 200', () => pm.response.to.have.status(200));",
+        "const actions = pm.response.json().map(a => a.action);",
+        "pm.test('records create, status change and comment', () => pm.expect(actions).to.eql(['created', 'status_changed', 'commented']));"
+      ] } }]
+    },
+    {
+      "name": "Filter bugs (active, high+critical first)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/bugs?status=active&sort=severity&page_size=5" },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 200', () => pm.response.to.have.status(200));",
+        "const body = pm.response.json();",
+        "pm.test('page size respected', () => pm.expect(body.items.length).to.be.at.most(5));",
+        "pm.test('only active statuses', () => body.items.forEach(b => pm.expect(['open','in_progress','reopened']).to.include(b.status)));"
+      ] } }]
+    },
+    {
+      "name": "Dashboard stats",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/stats" },
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('status 200', () => pm.response.to.have.status(200));",
+        "const s = pm.response.json();",
+        "pm.test('active <= total', () => pm.expect(s.active).to.be.at.most(s.total));"
+      ] } }]
+    },
+    {
+      "name": "Delete test bug",
+      "request": { "method": "DELETE", "url": "{{baseUrl}}/api/bugs/{{bugId}}" },
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('status 204', () => pm.response.to.have.status(204));"] } }]
+    }
+  ]
+}
