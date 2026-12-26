@@ -136,9 +136,12 @@ All endpoints are under `/api` and return JSON. Errors always look like
 ## Deploy (free tiers)
 
 1. **Database**: create a PostgreSQL database on [Neon](https://neon.tech) or Supabase and copy the connection string.
-2. **API**: on [Render](https://render.com), create a *Web Service* from this repo with root directory `backend` and the Docker runtime. Set the variables from [`backend/.env.example`](backend/.env.example) (`APP_ENV=production`, `DATABASE_URL`, a random `JWT_SECRET` of 32+ characters, `CORS_ORIGINS` = your Vercel URL).
+2. **API**: on [Render](https://render.com), create a *Web Service* from this repo with root directory `backend` and the Docker runtime. Set the variables from [`backend/.env.example`](backend/.env.example) (`APP_ENV=production`, `DATABASE_URL`, a random `JWT_SECRET` of 32+ characters, `CORS_ORIGINS` = your Vercel URL). For a public demo also set `SEED_DEMO=true` and `DEMO_RESET_DAILY=true`: the database is **erased** and seeded again on the first start of each day, so visitors always find clean data.
 3. **Frontend**: on [Vercel](https://vercel.com), import the repo with root directory `frontend` and set `VITE_API_URL` to the Render URL.
 4. Put the Vercel URL at the top of this README and on your portfolio.
+5. Optional: set the GitHub Actions variable `DEMO_API_URL` to the Render URL. [`demo-warmup.yml`](.github/workflows/demo-warmup.yml) then wakes the API once after midnight (WIB), so the daily reset is done before anyone visits.
+
+Free Render services sleep after 15 quiet minutes. The first visit then takes about a minute, and the frontend says so while it waits.
 
 ## What I learned / decisions
 

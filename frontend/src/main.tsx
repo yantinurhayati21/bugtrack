@@ -7,6 +7,7 @@ import "./index.css";
 import { AuthProvider } from "./lib/auth";
 import { ApiError } from "./lib/api";
 import App from "./App";
+import { WakeBanner } from "./components/WakeBanner";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -25,6 +26,7 @@ createRoot(document.getElementById("root")!).render(
       <BrowserRouter>
         <AuthProvider>
           <App />
+          <WakeBanner path="/api/health" waking="Starting the demo server… free hosting sleeps when idle, so this takes about a minute." ready="The server is ready." />
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

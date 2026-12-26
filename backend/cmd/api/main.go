@@ -15,6 +15,7 @@ import (
 	"github.com/yantinurhayati21/bugtrack/backend/internal/auth"
 	"github.com/yantinurhayati21/bugtrack/backend/internal/config"
 	"github.com/yantinurhayati21/bugtrack/backend/internal/db"
+	"github.com/yantinurhayati21/bugtrack/backend/internal/demo"
 	"github.com/yantinurhayati21/bugtrack/backend/internal/seed"
 	"github.com/yantinurhayati21/bugtrack/backend/internal/store"
 )
@@ -40,12 +41,15 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		return err
-	}
 	st := store.New(pool)
 
-	if cfg.SeedDemo {
+	setup := func(ctx context.Context) error {
+		if err := db.Migrate(ctx, pool); err != nil {
+			return err
+		}
+		if !cfg.SeedDemo {
+			return nil
+		}
 		seeded, err := seed.Run(ctx, st)
 		if err != nil {
 			return err
@@ -53,6 +57,15 @@ func run(log *slog.Logger) error {
 		if seeded {
 			log.Info("demo data created", "email", seed.DemoEmail)
 		}
+		return nil
+	}
+	if cfg.DemoResetDaily {
+		err = demo.Start(ctx, pool, time.FixedZone("WIB", 7*3600), setup, log)
+	} else {
+		err = setup(ctx)
+	}
+	if err != nil {
+		return err
 	}
 
 	srv := &http.Server{
