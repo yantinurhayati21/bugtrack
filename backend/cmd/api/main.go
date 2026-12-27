@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -59,23 +60,30 @@ func run(log *slog.Logger) error {
 		}
 		return nil
 	}
-	if cfg.DemoResetDaily {
-		err = demo.Start(ctx, pool, time.FixedZone("WIB", 7*3600), setup, log)
-	} else {
-		err = setup(ctx)
-	}
-	if err != nil {
-		return err
-	}
+	// Listen before the database is ready: a serverless host gives up on a
+	// server that does not accept connections within seconds, and a daily
+	// reset can take longer. Until setup is done every request gets a 503.
+	var ready atomic.Bool
+	router := api.NewRouter(api.Deps{
+		Store:       st,
+		Tokens:      auth.NewTokenManager(cfg.JWTSecret, 24*time.Hour),
+		Logger:      log,
+		CORSOrigins: cfg.CORSOrigins,
+	})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ready.Load() {
+			router.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Retry-After", "5")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"status":"starting"}`))
+	})
 
 	srv := &http.Server{
-		Addr: ":" + cfg.Port,
-		Handler: api.NewRouter(api.Deps{
-			Store:       st,
-			Tokens:      auth.NewTokenManager(cfg.JWTSecret, 24*time.Hour),
-			Logger:      log,
-			CORSOrigins: cfg.CORSOrigins,
-		}),
+		Addr:              ":" + cfg.Port,
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -90,6 +98,16 @@ func run(log *slog.Logger) error {
 		}
 		close(errCh)
 	}()
+
+	if cfg.DemoResetDaily {
+		err = demo.Start(ctx, pool, time.FixedZone("WIB", 7*3600), setup, log)
+	} else {
+		err = setup(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	ready.Store(true)
 
 	select {
 	case err := <-errCh:
